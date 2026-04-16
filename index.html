@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Damas: Gatinhos vs Cachorrinhos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --board-dark: #769656;
+            --board-light: #eeeed2;
+            --highlight: rgba(255, 255, 0, 0.4);
+            --selected: rgba(0, 255, 0, 0.5);
+        }
+
+        body {
+            background-color: #2c3e50;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: manipulation;
+        }
+
+        .checker-board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            width: 100%;
+            max-width: 600px;
+            aspect-ratio: 1 / 1;
+            border: 8px solid #34495e;
+            border-radius: 8px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            margin: 0 auto;
+        }
+
+        .square {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            cursor: pointer;
+        }
+
+        .square.dark { background-color: var(--board-dark); }
+        .square.light { background-color: var(--board-light); }
+
+        .piece {
+            width: 80%;
+            height: 80%;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 2rem;
+            transition: transform 0.2s;
+            z-index: 10;
+            user-select: none;
+            box-shadow: 0 4px 4px rgba(0,0,0,0.3);
+        }
+
+        .piece.cat { background-color: #f1c40f; border: 3px solid #d35400; }
+        .piece.dog { background-color: #ecf0f1; border: 3px solid #7f8c8d; }
+
+        .piece.king::after {
+            content: '👑';
+            position: absolute;
+            font-size: 1rem;
+            top: -5px;
+        }
+
+        .piece:hover { transform: scale(1.05); }
+        .selected { outline: 4px solid var(--selected); z-index: 20; }
+        .possible-move::after {
+            content: '';
+            width: 20px;
+            height: 20px;
+            background: var(--highlight);
+            border-radius: 50%;
+        }
+
+        @media (max-width: 500px) {
+            .piece { font-size: 1.5rem; }
+        }
+
+        .status-panel {
+            background: rgba(255,255,255,0.1);
+            backdrop-filter: blur(5px);
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4 text-white">
+
+    <div class="max-w-2xl w-full text-center mb-6">
+        <h1 class="text-4xl font-bold mb-2">Damas: Pets Edition 🐾</h1>
+        <p class="text-gray-300">Gatinhos 🐱 vs Cachorrinhos 🐶</p>
+    </div>
+
+    <div class="status-panel w-full max-w-[600px] flex justify-between items-center p-4 mb-4 rounded-lg border border-gray-600">
+        <div id="player-cat" class="flex items-center gap-2 p-2 rounded transition-all duration-300 border-b-4 border-transparent">
+            <span class="text-3xl">🐱</span>
+            <div>
+                <p class="font-bold">Gatos</p>
+                <p id="cat-score" class="text-sm">Peças: 12</p>
+            </div>
+        </div>
+        
+        <div id="game-status" class="text-xl font-bold text-yellow-400">Vez dos Gatos</div>
+
+        <div id="player-dog" class="flex items-center gap-2 p-2 rounded transition-all duration-300 border-b-4 border-transparent opacity-50">
+            <div>
+                <p class="font-bold text-right">Cães</p>
+                <p id="dog-score" class="text-sm text-right">Peças: 12</p>
+            </div>
+            <span class="text-3xl">🐶</span>
+        </div>
+    </div>
+
+    <div id="board" class="checker-board"></div>
+
+    <div class="mt-8 flex gap-4">
+        <button onclick="resetGame()" class="bg-red-600 hover:bg-red-700 px-6 py-2 rounded-full font-bold transition">Reiniciar Jogo</button>
+        <button id="toggle-ai" onclick="toggleAI()" class="bg-blue-600 hover:bg-blue-700 px-6 py-2 rounded-full font-bold transition">Modo: Local</button>
+    </div>
+
+    <script>
+        // Configuração de Audio (Sintetizado para evitar dependência de arquivos externos)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playMiau() {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(800, audioCtx.currentTime + 0.1);
+            osc.frequency.exponentialRampToValueAtTime(600, audioCtx.currentTime + 0.4);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.5);
+        }
+
+        function playAuAu() {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(100, audioCtx.currentTime);
+            osc.frequency.linearRampToValueAtTime(150, audioCtx.currentTime + 0.05);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.2);
+            
+            setTimeout(() => {
+                const osc2 = audioCtx.createOscillator();
+                const gain2 = audioCtx.createGain();
+                osc2.type = 'sawtooth';
+                osc2.frequency.setValueAtTime(110, audioCtx.currentTime);
+                osc2.frequency.linearRampToValueAtTime(160, audioCtx.currentTime + 0.05);
+                gain2.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                gain2.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+                osc2.connect(gain2);
+                gain2.connect(audioCtx.destination);
+                osc2.start();
+                osc2.stop(audioCtx.currentTime + 0.2);
+            }, 150);
+        }
+
+        // Lógica do Jogo
+        let board = [];
+        let turn = 'cat'; // 'cat' ou 'dog'
+        let selectedPiece = null;
+        let possibleMoves = [];
+        let isAIEnabled = false;
+        let mustJump = false;
+
+        const boardEl = document.getElementById('board');
+        const statusEl = document.getElementById('game-status');
+        const catScoreEl = document.getElementById('cat-score');
+        const dogScoreEl = document.getElementById('dog-score');
+
+        function initBoard() {
+            board = Array(8).fill(null).map(() => Array(8).fill(null));
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    if ((r + c) % 2 !== 0) {
+                        if (r < 3) board[r][c] = { type: 'dog', king: false };
+                        if (r > 4) board[r][c] = { type: 'cat', king: false };
+                    }
+                }
+            }
+            render();
+        }
+
+        function render() {
+            boardEl.innerHTML = '';
+            let catCount = 0;
+            let dogCount = 0;
+
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const square = document.createElement('div');
+                    square.className = `square ${(r + c) % 2 === 0 ? 'light' : 'dark'}`;
+                    square.dataset.r = r;
+                    square.dataset.c = c;
+                    
+                    const pieceData = board[r][c];
+                    if (pieceData) {
+                        const piece = document.createElement('div');
+                        piece.className = `piece ${pieceData.type} ${pieceData.king ? 'king' : ''}`;
+                        piece.innerHTML = pieceData.type === 'cat' ? '🐱' : '🐶';
+                        if (selectedPiece && selectedPiece.r === r && selectedPiece.c === c) {
+                            piece.classList.add('selected');
+                        }
+                        square.appendChild(piece);
+                        
+                        if (pieceData.type === 'cat') catCount++;
+                        else dogCount++;
+                    }
+
+                    if (possibleMoves.some(m => m.r === r && m.c === c)) {
+                        square.classList.add('possible-move');
+                    }
+
+                    square.onclick = () => handleSquareClick(r, c);
+                    boardEl.appendChild(square);
+                }
+            }
+
+            catScoreEl.innerText = `Peças: ${catCount}`;
+            dogScoreEl.innerText = `Peças: ${dogCount}`;
+            
+            document.getElementById('player-cat').style.opacity = turn === 'cat' ? '1' : '0.5';
+            document.getElementById('player-cat').style.borderColor = turn === 'cat' ? '#f1c40f' : 'transparent';
+            document.getElementById('player-dog').style.opacity = turn === 'dog' ? '1' : '0.5';
+            document.getElementById('player-dog').style.borderColor = turn === 'dog' ? '#ecf0f1' : 'transparent';
+
+            if (catCount === 0) endGame('Cachorrinhos Venceram!');
+            if (dogCount === 0) endGame('Gatinhos Venceram!');
+        }
+
+        function handleSquareClick(r, c) {
+            if (turn === 'dog' && isAIEnabled) return;
+
+            const clickedPiece = board[r][c];
+
+            // Selecionar peça
+            if (clickedPiece && clickedPiece.type === turn) {
+                // Verificar se há capturas obrigatórias
+                const allJumps = getAllAvailableJumps(turn);
+                if (allJumps.length > 0) {
+                    const pieceJumps = allJumps.filter(m => m.fromR === r && m.fromC === c);
+                    if (pieceJumps.length === 0) {
+                        statusEl.innerText = "Captura Obrigatória!";
+                        return;
+                    }
+                    selectedPiece = { r, c };
+                    possibleMoves = pieceJumps;
+                } else {
+                    selectedPiece = { r, c };
+                    possibleMoves = getMoves(r, c);
+                }
+                render();
+                return;
+            }
+
+            // Mover peça
+            const move = possibleMoves.find(m => m.r === r && m.c === c);
+            if (move) {
+                executeMove(selectedPiece.r, selectedPiece.c, r, c, move.jump);
+            } else {
+                selectedPiece = null;
+                possibleMoves = [];
+                render();
+            }
+        }
+
+        function executeMove(fromR, fromC, toR, toC, jump) {
+            const piece = board[fromR][fromC];
+            board[toR][toC] = piece;
+            board[fromR][fromC] = null;
+
+            // Promoção a Dama
+            if (piece.type === 'cat' && toR === 0) piece.king = true;
+            if (piece.type === 'dog' && toR === 7) piece.king = true;
+
+            if (jump) {
+                const midR = (fromR + toR) / 2;
+                const midC = (fromC + toC) / 2;
+                board[midR][midC] = null;
+                
+                // Som de captura
+                if (piece.type === 'cat') playMiau();
+                else playAuAu();
+
+                // Verificar sequência de pulos
+                const nextJumps = getMoves(toR, toC).filter(m => m.jump);
+                if (nextJumps.length > 0) {
+                    selectedPiece = { r: toR, c: toC };
+                    possibleMoves = nextJumps;
+                    render();
+                    return;
+                }
+            }
+
+            selectedPiece = null;
+            possibleMoves = [];
+            turn = turn === 'cat' ? 'dog' : 'cat';
+            statusEl.innerText = turn === 'cat' ? "Vez dos Gatos" : "Vez dos Cães";
+            
+            render();
+
+            if (isAIEnabled && turn === 'dog') {
+                setTimeout(makeAIMove, 600);
+            }
+        }
+
+        function getMoves(r, c) {
+            const piece = board[r][c];
+            if (!piece) return [];
+            
+            const moves = [];
+            const dirs = piece.king ? [[1,1], [1,-1], [-1,1], [-1,-1]] : 
+                         (piece.type === 'cat' ? [[-1,1], [-1,-1]] : [[1,1], [1,-1]]);
+
+            // Verificar Jumps primeiro (obrigatórios)
+            dirs.forEach(d => {
+                const tr = r + d[0] * 2;
+                const tc = c + d[1] * 2;
+                const mr = r + d[0];
+                const mc = c + d[1];
+
+                if (tr >= 0 && tr < 8 && tc >= 0 && tc < 8) {
+                    const target = board[tr][tc];
+                    const mid = board[mr][mc];
+                    if (!target && mid && mid.type !== piece.type) {
+                        moves.push({ r: tr, c: tc, jump: true });
+                    }
+                }
+            });
+
+            // Se houver pulos, só retorna pulos
+            if (moves.length > 0) return moves;
+
+            // Movimentos simples
+            dirs.forEach(d => {
+                const tr = r + d[0];
+                const tc = c + d[1];
+                if (tr >= 0 && tr < 8 && tc >= 0 && tc < 8 && !board[tr][tc]) {
+                    moves.push({ r: tr, c: tc, jump: false });
+                }
+            });
+
+            return moves;
+        }
+
+        function getAllAvailableJumps(playerType) {
+            const jumps = [];
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const piece = board[r][c];
+                    if (piece && piece.type === playerType) {
+                        const moves = getMoves(r, c).filter(m => m.jump);
+                        moves.forEach(m => jumps.push({ ...m, fromR: r, fromC: c }));
+                    }
+                }
+            }
+            return jumps;
+        }
+
+        function makeAIMove() {
+            let moves = [];
+            const allJumps = getAllAvailableJumps('dog');
+            
+            if (allJumps.length > 0) {
+                moves = allJumps;
+            } else {
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        const piece = board[r][c];
+                        if (piece && piece.type === 'dog') {
+                            const pMoves = getMoves(r, c);
+                            pMoves.forEach(m => moves.push({ ...m, fromR: r, fromC: c }));
+                        }
+                    }
+                }
+            }
+
+            if (moves.length > 0) {
+                const move = moves[Math.floor(Math.random() * moves.length)];
+                executeMove(move.fromR, move.fromC, move.r, move.c, move.jump);
+            }
+        }
+
+        function toggleAI() {
+            isAIEnabled = !isAIEnabled;
+            document.getElementById('toggle-ai').innerText = `Modo: ${isAIEnabled ? 'CPU' : 'Local'}`;
+            resetGame();
+        }
+
+        function resetGame() {
+            turn = 'cat';
+            selectedPiece = null;
+            possibleMoves = [];
+            statusEl.innerText = "Vez dos Gatos";
+            initBoard();
+        }
+
+        function endGame(msg) {
+            statusEl.innerText = msg;
+            statusEl.classList.add('text-2xl', 'text-green-400');
+            // Desabilitar cliques
+            boardEl.style.pointerEvents = 'none';
+        }
+
+        window.onload = () => {
+            initBoard();
+            // Desbloquear audio no primeiro clique do usuário para navegadores modernos
+            document.body.addEventListener('click', () => {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+            }, { once: true });
+        };
+    </script>
+</body>
+</html>
